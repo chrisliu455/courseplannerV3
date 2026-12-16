@@ -19,6 +19,7 @@ import { tagTable, PERIODS, sourcesFor, slotsOf, sectionCandidates, findConflict
 import { chipHTML, getSelectedId, clearSelection, warnAfterAssign } from './pool.js';
 import { lockIcon } from './grid.js';
 import { openSectionPicker } from './section-picker.js';
+import { openGeRecommend, GE_SEMESTERS } from './ge-recommend.js';
 
 const WEEKDAYS = ['M', 'T', 'W', 'R', 'F'];
 const DAY_LABEL = { M: '一', T: '二', W: '三', R: '四', F: '五', S: '六', U: '日' };
@@ -78,6 +79,7 @@ function semesterCard(sem, tags) {
           .map((p) => `<div class="wk-clash-line">${esc(nameOf(p.a))} × ${esc(nameOf(p.b))}：${esc(p.slots.join(' '))}</div>`)
           .join('')}
         ${timetable(placed, tags, locked)}
+        ${GE_SEMESTERS.has(sem.id) ? `<button class="wk-pick wk-ge" data-ge="${esc(sem.id)}" type="button">空堂推薦通識課</button>` : ''}
         ${unplacedTray(unplaced, tags, locked, term, courses.length)}
       </div>
     </div>`;
@@ -173,6 +175,8 @@ function bindEvents(box) {
       e.stopPropagation();
       return toast(store.toggleSemesterLock(lock.dataset.lock) ? '已鎖定，這個學期不能編輯' : '已解鎖，可以繼續編輯');
     }
+    const ge = e.target.closest('[data-ge]');
+    if (ge) return openGeRecommend(ge.dataset.ge);
     const pick = e.target.closest('[data-pick]');
     if (pick) return openSectionPicker(pick.dataset.pick);
 

@@ -66,3 +66,4 @@ export { mergeModules, customModule, typeLabel } from './merge.js';
 export { DAYS, PERIODS, termOf, sourcesFor, findSection, sectionCandidates, searchOfferings } from './schedule.js';
 export { slotsOf, findConflicts, sortSlots, cleanSlots, customSection, termHint } from './schedule.js';
 export { parsePrereq, checkPrereq, prereqTextFor } from './schedule.js';
+export { geKindOf, geNeeds, freeGeSections } from './schedule.js';

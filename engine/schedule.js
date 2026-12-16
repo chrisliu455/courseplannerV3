@@ -335,3 +335,59 @@ export function prereqTextFor(offerings, { section, name } = {}) {
   }
   return null;
 }
+
+/* ── 空堂推薦通識課 ─────────────────────────── */
+
+/** 通識課算哪一類：核心通識回傳向度 1～4，其餘回傳 'general'（一般通識） */
+export function geKindOf(course) {
+  return (course.geCategories || []).find((g) => g.dimension)?.dimension || 'general';
+}
+
+/**
+ * 通識還缺哪幾類，例 [2, 4, 'general']。
+ *   向度 1～4：已排進學期的課裡，沒有任何一門掛這個向度的標籤＝缺
+ *   一般通識：學分還沒到規則集要求的下限（規則集沒訂就不算缺）
+ * 待排課程還沒決定要修，不列入計算，跟學分判定一致。
+ */
+export function geNeeds(courses, ruleset) {
+  const placed = (courses || []).filter((c) => c.semester);
+  const tagIds = new Set((ruleset?.tags || []).map((t) => t.id));
+  const needs = [1, 2, 3, 4].filter(
+    (d) => tagIds.has(`tag.ge-core-${d}`) && !placed.some((c) => c.tag === `tag.ge-core-${d}`)
+  );
+
+  const rule = (ruleset?.categories || [])
+    .flatMap((c) => c.buckets || [])
+    .flatMap((b) => b.checks || [])
+    .find((k) => k.type === 'minCreditsOfTag' && k.tag === 'tag.ge-general');
+  const got = placed.filter((c) => c.tag === 'tag.ge-general').reduce((s, c) => s + (Number(c.credit) || 0), 0);
+  if (rule && got < rule.min) needs.push('general');
+  return needs;
+}
+
+/**
+ * 每一節都落在空堂的通識課。
+ *   busy     這學期已經被佔用的節次，例 ['M3', 'M4']
+ *   exclude  規劃裡已經有的課名（比對方式同選班：全形／半形、空白不計）
+ *   needs    還缺的類別（見 geNeeds），這些類別的課排前面
+ * 沒有固定時段的課無從判斷有沒有衝堂，不列入。
+ * 回傳選班用的「班」，另加 kind（向度 1～4 或 'general'）與 needed（是不是還缺的類別）。
+ */
+export function freeGeSections(offerings, termKey, { busy = [], exclude = [], needs = [] } = {}) {
+  const src = sourcesFor(offerings, termKey).find((s) => s.offering.dept === 'GE');
+  if (!src) return [];
+  const taken = new Set(busy);
+  const names = new Set(exclude.map(nameKey));
+  const rank = (kind) => (kind === 'general' ? 5 : kind);
+
+  return src.offering.courses
+    .filter((c) => {
+      const slots = slotsOf(c);
+      return !c.placeholder && slots.length > 0 && !slots.some((s) => taken.has(s)) && !names.has(nameKey(c.name));
+    })
+    .map((c) => {
+      const kind = geKindOf(c);
+      return { ...toSection(c, src.offering, src.reference), kind, needed: needs.includes(kind) };
+    })
+    .sort((a, b) => b.needed - a.needed || rank(a.kind) - rank(b.kind) || a.no.localeCompare(b.no));
+}

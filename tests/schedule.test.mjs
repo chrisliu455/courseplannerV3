@@ -16,6 +16,9 @@ import {
   parsePrereq,
   checkPrereq,
   prereqTextFor,
+  geKindOf,
+  geNeeds,
+  freeGeSections,
 } from '../engine/index.js';
 import { OFFERINGS } from '../offerings/index.js';
 
@@ -304,4 +307,62 @@ test('擋修原文來源：有選班用那一班的，沒選班找同名課，�
   assert.equal(prereqTextFor(offs, { section: { prereq: null }, name: '投資學' }), null);
   assert.equal(prereqTextFor(offs, { section: { custom: true }, name: '投資學' }), STAT);
   assert.equal(prereqTextFor(offs, { name: '沒有這門' }), null);
+});
+
+/* ── 空堂推薦通識課 ─────────────────────────── */
+const ge = (no, name, slots, dimension = null) =>
+  course(no, name, slots.join(''), slots, { geCategories: [{ area: '', group: '', dimension }] });
+const GE_FAKE = [
+  offering('GE', 115, 2, [
+    ge('GE 100100', '一般甲', ['M3', 'M4']),
+    ge('GEC 110100', '向度一甲', ['M4', 'Mn'], 1),
+    ge('GEC 120100', '向度二甲', ['T3', 'T4'], 2),
+    ge('GEC 120200', '向度二乙', ['W3', 'W4'], 2),
+    { ...ge('GEC 130100', '沒有時段', [], 3), meetings: [] },
+  ]),
+  offering('AAA', 115, 2, [course('AAA 100100', '系上的課', 'F1', ['F1'])]),
+];
+const GE_RULES = {
+  tags: [1, 2, 3, 4].map((d) => ({ id: `tag.ge-core-${d}` })).concat({ id: 'tag.ge-general' }),
+  categories: [{ buckets: [{ checks: [{ type: 'minCreditsOfTag', tag: 'tag.ge-general', min: 8 }] }] }],
+};
+
+test('空堂通識：只要有一節撞到就不列，沒有固定時段的也不列，只看通識', () => {
+  const nos = (opt) => freeGeSections(GE_FAKE, '115-2', opt).map((s) => s.no);
+  assert.deepEqual(nos(), ['GEC 110100', 'GEC 120100', 'GEC 120200', 'GE 100100']);
+  assert.deepEqual(nos({ busy: ['M4'] }), ['GEC 120100', 'GEC 120200']);
+  assert.deepEqual(nos({ busy: ['Mn', 'T3'] }), ['GEC 120200', 'GE 100100']);
+});
+
+test('空堂通識：規劃裡已經有的同名課不列，還缺的類別排前面', () => {
+  const list = freeGeSections(GE_FAKE, '115-2', { exclude: ['向度二 甲'], needs: [2] });
+  assert.deepEqual(list.map((s) => [s.no, s.kind, s.needed]), [
+    ['GEC 120200', 2, true],
+    ['GEC 110100', 1, false],
+    ['GE 100100', 'general', false],
+  ]);
+});
+
+test('空堂通識：沒有當學期資料時標成參考，沒有通識資料時是空清單', () => {
+  assert.equal(freeGeSections(GE_FAKE, '116-2')[0].reference, true);
+  assert.deepEqual(freeGeSections(GE_FAKE, '115-1'), []);
+  assert.deepEqual(freeGeSections(GE_FAKE, null), []);
+});
+
+test('通識還缺哪幾類：只看排進學期的課，一般通識看學分下限', () => {
+  const c = (tag, credit, semester = 'y1s1') => ({ tag, credit, semester });
+  assert.deepEqual(geNeeds([], GE_RULES), [1, 2, 3, 4, 'general']);
+  assert.deepEqual(geNeeds([c('tag.ge-core-1', 3), c('tag.ge-core-2', 3, null), c('tag.ge-general', 6)], GE_RULES), [2, 3, 4, 'general']);
+  assert.deepEqual(geNeeds([c('tag.ge-general', 8)], GE_RULES), [1, 2, 3, 4]);
+  assert.deepEqual(geNeeds([], { tags: [], categories: [] }), []);
+});
+
+test('真實資料：115-2 的通識課都分得出類別，空堂清單不會撞到已佔用的節次', () => {
+  const all = freeGeSections(OFFERINGS, '115-2');
+  assert.equal(all.length, 220);
+  assert.ok(all.every((s) => !s.reference && geKindOf(s) === s.kind));
+  const busy = ['M3', 'M4', 'T7', 'T8', 'T9', 'W5', 'W6'];
+  const free = freeGeSections(OFFERINGS, '115-2', { busy });
+  assert.ok(free.length > 0 && free.length < all.length);
+  assert.ok(free.every((s) => !slotsOf(s).some((x) => busy.includes(x))));
 });
